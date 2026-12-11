@@ -1,7 +1,6 @@
 /**
  * Arrow Bloom - Game Popups & Modals (Level Complete, Game Over, Collection Milestone)
- * Includes colorful silhouette celebration on Win, mid-level continuation with free hits,
- * and rewarded ad integrations.
+ * Shows level numbers only during gameplay/completion and integrates standard rewarded video ads.
  */
 import React, { useEffect } from 'react';
 import {
@@ -15,14 +14,14 @@ import {
   Heart,
   Crown,
   Video,
+  Loader2,
 } from 'lucide-react';
 import { CollectionConfig } from '../types.ts';
-import { SHAPE_DEFINITIONS, getShapeThumbnailPath } from '../shapes.ts';
 import { fireLevelWinConfetti, fireGrandFinaleConfetti } from './Confetti.tsx';
 
 interface LevelCompleteModalProps {
   levelNumber: number;
-  shapeName: string;
+  shapeName?: string;
   stars: number;
   score: number;
   mistakes: number;
@@ -30,6 +29,7 @@ interface LevelCompleteModalProps {
   hasNextLevel: boolean;
   isAdFree?: boolean;
   isDailyChallenge?: boolean;
+  isLoadingRewardAd?: boolean;
   arrowsCleared?: number;
   solutionDepth?: number;
   gridSize?: number;
@@ -41,7 +41,6 @@ interface LevelCompleteModalProps {
 
 export const LevelCompleteModal: React.FC<LevelCompleteModalProps> = ({
   levelNumber,
-  shapeName,
   stars,
   score,
   mistakes,
@@ -49,6 +48,7 @@ export const LevelCompleteModal: React.FC<LevelCompleteModalProps> = ({
   hasNextLevel,
   isAdFree = false,
   isDailyChallenge = false,
+  isLoadingRewardAd = false,
   arrowsCleared = 0,
   solutionDepth = 0,
   gridSize = 0,
@@ -57,44 +57,28 @@ export const LevelCompleteModal: React.FC<LevelCompleteModalProps> = ({
   onHome,
   onDoubleScoreAd,
 }) => {
-  const shapeDef = SHAPE_DEFINITIONS[levelNumber];
-
   useEffect(() => {
     fireLevelWinConfetti();
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-md animate-fade-in select-none">
-      <div className="relative w-full max-w-sm rounded-3xl bg-slate-900/95 border-4 border-amber-400/40 p-5 shadow-2xl text-center flex flex-col items-center gap-3 text-white">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 select-none">
+      <div className="relative w-full max-w-sm rounded-3xl bg-slate-900 border-4 border-amber-400/40 p-5 shadow-2xl text-center flex flex-col items-center gap-3 text-white">
         {/* Header Tag */}
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 text-xs font-black uppercase tracking-wider shadow-md">
           <Sparkles className="w-3.5 h-3.5 fill-current" />
-          <span>{isDailyChallenge ? 'Daily Puzzle Cleared!' : 'Puzzle Cleared!'}</span>
+          <span>{isDailyChallenge ? 'Daily Puzzle Cleared!' : `Level ${levelNumber} Cleared!`}</span>
         </div>
 
-        {/* Revealed Colorful Silhouette Celebration Picture */}
-        {shapeDef && (
-          <div className="relative w-28 h-28 my-1 rounded-2xl bg-slate-950/80 border border-white/20 p-2 flex items-center justify-center shadow-inner overflow-hidden animate-pulse">
-            <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-[0_0_12px_#FF2A85]">
-              <defs>
-                <linearGradient id="winShapeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#FF2A85" />
-                  <stop offset="50%" stopColor="#FFD000" />
-                  <stop offset="100%" stopColor="#00E5FF" />
-                </linearGradient>
-              </defs>
-              <path
-                d={getShapeThumbnailPath(shapeDef, 100)}
-                fill="url(#winShapeGrad)"
-                stroke="#FFFFFF"
-                strokeWidth="2"
-              />
-            </svg>
+        {/* Clean Level Trophy Emblem (no shape names or silhouettes) */}
+        <div className="relative w-20 h-20 my-1 rounded-3xl bg-gradient-to-br from-amber-400 via-pink-500 to-cyan-400 p-0.5 flex items-center justify-center shadow-xl">
+          <div className="w-full h-full rounded-[22px] bg-slate-950 flex items-center justify-center">
+            <Trophy className="w-10 h-10 text-amber-300" />
           </div>
-        )}
+        </div>
 
-        <h3 className="text-lg font-black text-white">
-          {shapeName} Completed!
+        <h3 className="text-xl font-black text-white">
+          Level {levelNumber} Completed!
         </h3>
 
         {/* 3 Animated Stars */}
@@ -127,7 +111,7 @@ export const LevelCompleteModal: React.FC<LevelCompleteModalProps> = ({
         {/* Score & Mistake Stats */}
         <div className="w-full bg-white/10 rounded-2xl p-2.5 border border-white/15 flex flex-col gap-1 text-left">
           <div className="flex justify-between items-center text-xs">
-            <span className="text-white/80 font-semibold">Puzzle Score:</span>
+            <span className="text-white/80 font-semibold">Level Score:</span>
             <span className="font-black text-amber-300 text-base tabular-nums">
               {score.toLocaleString()} pts
             </span>
@@ -159,7 +143,7 @@ export const LevelCompleteModal: React.FC<LevelCompleteModalProps> = ({
           </div>
           {isDailyChallenge && (
             <div className="text-[11px] font-black text-cyan-200 text-center bg-cyan-500/15 border border-cyan-400/25 rounded-xl py-2">
-              🎁 Daily reward: +2 bonus hints added to your Hint Bank
+              🎁 Daily challenge completed!
             </div>
           )}
         </div>
@@ -168,14 +152,23 @@ export const LevelCompleteModal: React.FC<LevelCompleteModalProps> = ({
         {onDoubleScoreAd && (
           <button
             onClick={onDoubleScoreAd}
-            className="w-full py-2 px-3 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-300 font-extrabold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all"
+            disabled={isLoadingRewardAd}
+            className="w-full py-2 px-3 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-300 font-extrabold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all disabled:opacity-60"
           >
             {isAdFree ? (
               <Crown className="w-3.5 h-3.5 text-amber-400 fill-current" />
+            ) : isLoadingRewardAd ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
               <Video className="w-3.5 h-3.5" />
             )}
-            <span>{isAdFree ? 'VIP 2x Score Bonus' : 'Watch 5s Ad for 2x Score'}</span>
+            <span>
+              {isAdFree
+                ? 'VIP 2x Score Bonus'
+                : isLoadingRewardAd
+                ? 'Loading Video Ad...'
+                : 'Watch Video Ad for 2x Score'}
+            </span>
           </button>
         )}
 
@@ -187,7 +180,7 @@ export const LevelCompleteModal: React.FC<LevelCompleteModalProps> = ({
               className="w-full py-3 px-5 rounded-2xl bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-500 hover:from-emerald-300 hover:to-cyan-400 active:scale-95 text-slate-950 font-black text-base shadow-lg border border-emerald-200 flex items-center justify-center gap-2 transition-transform"
             >
               <Play className="w-5 h-5 fill-current" />
-              <span>{isDailyChallenge ? 'Daily Reward Collected' : 'Next Level'}</span>
+              <span>{isDailyChallenge ? 'Daily Reward Collected' : `Next: Level ${levelNumber + 1}`}</span>
             </button>
           ) : (
             <button
@@ -195,7 +188,7 @@ export const LevelCompleteModal: React.FC<LevelCompleteModalProps> = ({
               className="w-full py-3 px-5 rounded-2xl bg-gradient-to-r from-purple-500 to-indigo-500 text-white font-black text-base shadow-lg border border-purple-300 flex items-center justify-center gap-2 active:scale-95 transition-transform"
             >
               <Trophy className="w-5 h-5" />
-              <span>All Puzzles Conquered!</span>
+              <span>All Levels Completed!</span>
             </button>
           )}
 
@@ -225,6 +218,7 @@ interface GameOverModalProps {
   levelNumber: number;
   remainingArrowsCount: number;
   isAdFree?: boolean;
+  isLoadingRewardAd?: boolean;
   onContinueWithFreeHits: () => void;
   onRestartFromScratch: () => void;
   onHome: () => void;
@@ -234,45 +228,62 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   levelNumber,
   remainingArrowsCount,
   isAdFree = false,
+  isLoadingRewardAd = false,
   onContinueWithFreeHits,
   onRestartFromScratch,
   onHome,
 }) => {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fade-in select-none">
-      <div className="relative w-full max-w-sm rounded-3xl bg-slate-900/95 border-4 border-rose-500/40 p-5 shadow-2xl text-center flex flex-col items-center gap-3 text-white">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/88 select-none">
+      <div className="relative w-full max-w-sm rounded-3xl bg-slate-900 border-4 border-rose-500/40 p-5 shadow-2xl text-center flex flex-col items-center gap-3 text-white">
         <div className="w-14 h-14 rounded-full bg-rose-500/20 border-2 border-rose-500/40 flex items-center justify-center">
           <HeartCrack className="w-8 h-8 text-rose-400 animate-pulse" />
         </div>
 
         <div>
+          <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/10 text-amber-300 text-[11px] font-black uppercase tracking-wider mb-1">
+            Level {levelNumber}
+          </span>
           <h2 className="text-xl font-black text-white">Out of Hearts!</h2>
-          <p className="text-xs text-white/70 mt-1 leading-relaxed">
-            You were doing great! Only{' '}
-            <strong className="text-amber-300">{remainingArrowsCount} arrows</strong> left.
-            Continue right now without losing your progress!
+          <p className="text-xs text-white/75 mt-1 leading-relaxed">
+            Only <strong className="text-amber-300">{remainingArrowsCount} arrows</strong> left on Level {levelNumber}.
+            {isAdFree
+              ? ' Continue right where you left off with 3 restored hearts!'
+              : ' Watch a short video ad to restore 3 hearts and continue right where you failed.'}
           </p>
         </div>
 
         <div className="w-full flex flex-col gap-2.5 mt-1">
-          {/* Main Action: Continue with Free Hits (Keeps board where ended!) */}
+          {/* Main Action: Continue from exact failed spot after rewarded video ad (or instant for VIP) */}
           <button
             onClick={onContinueWithFreeHits}
-            className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 active:scale-95 text-slate-950 font-black text-sm shadow-xl border border-emerald-200 flex items-center justify-center gap-2 transition-transform"
+            disabled={isLoadingRewardAd}
+            className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 active:scale-95 text-slate-950 font-black text-sm shadow-xl border border-emerald-200 flex items-center justify-center gap-2.5 transition-transform disabled:opacity-70 disabled:cursor-wait"
           >
-            <Heart className="w-4 h-4 fill-rose-600 text-rose-600" />
+            {isLoadingRewardAd ? (
+              <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+            ) : isAdFree ? (
+              <Heart className="w-4 h-4 fill-rose-600 text-rose-600 shrink-0" />
+            ) : (
+              <Video className="w-5 h-5 shrink-0" />
+            )}
             <div className="flex flex-col text-left leading-tight">
-              <span className="text-sm font-black">Continue with Free Hits</span>
+              <span className="text-sm font-black">
+                {isLoadingRewardAd ? 'Loading Video Ad...' : 'Continue Where You Failed'}
+              </span>
               <span className="text-[10px] font-extrabold opacity-85">
-                {isAdFree ? '👑 VIP Instant Free Revive' : '▶ Watch 60s AdMob Video to restore 3 Hearts'}
+                {isAdFree
+                  ? '👑 VIP Instant Restore (3 Hearts)'
+                  : '▶ Watch Video Ad to restore 3 Hearts'}
               </span>
             </div>
           </button>
 
-          {/* Secondary Action: Restart from Scratch (clears saved state) */}
+          {/* Secondary Action: Restart from Scratch without watching an ad */}
           <button
             onClick={onRestartFromScratch}
-            className="w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-white/90 hover:text-white font-bold text-xs border border-white/10 flex items-center justify-center gap-1.5 transition-all"
+            disabled={isLoadingRewardAd}
+            className="w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-white/90 hover:text-white font-bold text-xs border border-white/10 flex items-center justify-center gap-1.5 transition-all disabled:opacity-50"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Restart from Beginning</span>
@@ -281,7 +292,8 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           {/* Home Button */}
           <button
             onClick={onHome}
-            className="w-full py-2 rounded-xl text-white/60 hover:text-white font-bold text-xs transition-all"
+            disabled={isLoadingRewardAd}
+            className="w-full py-2 rounded-xl text-white/60 hover:text-white font-bold text-xs transition-all disabled:opacity-50"
           >
             Save &amp; Return to Menu
           </button>
@@ -294,14 +306,14 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 interface CollectionCompleteModalProps {
   completedCollection: CollectionConfig;
   nextCollection?: CollectionConfig | null;
+  levelNumber?: number;
   isGameFinale?: boolean;
   onContinue: () => void;
   onHome: () => void;
 }
 
 export const CollectionCompleteModal: React.FC<CollectionCompleteModalProps> = ({
-  completedCollection,
-  nextCollection,
+  levelNumber,
   isGameFinale = false,
   onContinue,
   onHome,
@@ -311,25 +323,25 @@ export const CollectionCompleteModal: React.FC<CollectionCompleteModalProps> = (
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fade-in select-none">
-      <div className="relative w-full max-w-sm rounded-3xl bg-slate-900/95 border-4 border-yellow-400/60 p-6 shadow-2xl text-center flex flex-col items-center gap-4 text-white">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/88 select-none">
+      <div className="relative w-full max-w-sm rounded-3xl bg-slate-900 border-4 border-yellow-400/60 p-6 shadow-2xl text-center flex flex-col items-center gap-4 text-white">
         <div className="w-18 h-18 rounded-3xl bg-gradient-to-tr from-amber-400 to-yellow-300 flex items-center justify-center shadow-lg border-2 border-yellow-200 transform -rotate-3 animate-bounce">
           <Trophy className="w-9 h-9 text-slate-950" />
         </div>
 
         <div>
           <span className="text-xs font-black uppercase tracking-widest text-amber-300">
-            {isGameFinale ? '🌟 GRAND MASTER CONQUERED 🌟' : 'COLLECTION CLEARED!'}
+            {isGameFinale ? '🌟 CHAMPION 🌟' : 'MILESTONE REACHED!'}
           </span>
           <h2 className="text-2xl font-black text-white mt-1">
-            {isGameFinale ? 'Arrow Bloom Champion!' : completedCollection.name}
+            {levelNumber ? `Level ${levelNumber} Completed!` : 'Milestone Completed!'}
           </h2>
           <p className="text-xs text-white/80 mt-2 px-2 leading-relaxed">
             {isGameFinale
-              ? 'You have solved every silhouette puzzle and conquered the Grand Master Maze!'
-              : `You have cleared all 10 puzzles in ${completedCollection.name}! ${
-                  nextCollection ? `Next up: ${nextCollection.name}!` : ''
-                }`}
+              ? 'You have solved every puzzle in Arrow Bloom!'
+              : levelNumber
+              ? `Great job! Ready for Level ${levelNumber + 1}?`
+              : 'Great job! Keep going!'}
           </p>
         </div>
 
@@ -339,7 +351,13 @@ export const CollectionCompleteModal: React.FC<CollectionCompleteModalProps> = (
             className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 active:scale-95 text-slate-950 font-black text-base shadow-xl border border-yellow-100 flex items-center justify-center gap-2 transition-transform"
           >
             <Play className="w-5 h-5 fill-current" />
-            <span>{isGameFinale ? 'Play Again' : `Enter ${nextCollection?.name || 'Next'}`}</span>
+            <span>
+              {isGameFinale
+                ? 'Play Again'
+                : levelNumber
+                ? `Next: Level ${levelNumber + 1}`
+                : 'Next Level'}
+            </span>
           </button>
           <button
             onClick={onHome}

@@ -11,6 +11,8 @@ class SoundManager {
   private vibrationEnabled = true;
   private lastVibrationAt = 0;
   private activeVoices = new Set<OscillatorNode>();
+  private pausedForAd = false;
+  private wasBgmPlayingBeforeAd = false;
 
   constructor() {
     // AudioContext will be initialized on first user interaction
@@ -320,6 +322,42 @@ class SoundManager {
       clearInterval(this.bgmInterval);
       this.bgmInterval = null;
     }
+  }
+
+  /**
+   * Pause all Web Audio and BGM while a native rewarded video ad is playing.
+   */
+  public pauseAllAudio() {
+    if (this.pausedForAd) return;
+    this.pausedForAd = true;
+    this.wasBgmPlayingBeforeAd = this.isBgmPlaying;
+    this.stopBGM();
+    this.activeVoices.forEach((osc) => {
+      try {
+        osc.stop();
+      } catch {
+        // already stopped
+      }
+    });
+    this.activeVoices.clear();
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  /**
+   * Resume Web Audio and BGM once a native rewarded video ad finishes or closes.
+   */
+  public resumeAudio() {
+    if (!this.pausedForAd) return;
+    this.pausedForAd = false;
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    if (this.musicEnabled && this.wasBgmPlayingBeforeAd) {
+      this.startBGM();
+    }
+    this.wasBgmPlayingBeforeAd = false;
   }
 }
 

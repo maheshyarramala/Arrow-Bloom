@@ -7,8 +7,8 @@ import { ChevronLeft, Sun, Moon, Settings as SettingsIcon, Crown, Zap } from 'lu
 
 interface TopBarProps {
   levelNumber: number;
-  shapeName: string;
-  collectionName: string;
+  shapeName?: string;
+  collectionName?: string;
   score: number;
   theme: 'dark' | 'light';
   isAdFree?: boolean;
@@ -21,8 +21,7 @@ interface TopBarProps {
 }
 
 export const TopBar: React.FC<TopBarProps> = React.memo(({
-  shapeName,
-  collectionName,
+  levelNumber,
   score,
   theme,
   isAdFree = false,
@@ -43,6 +42,11 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   const displayedScoreRef = useRef(score);
 
   useEffect(() => {
+    if (score === 0) {
+      displayedScoreRef.current = 0;
+      if (scoreTextRef.current) scoreTextRef.current.textContent = '0';
+      return;
+    }
     const from = displayedScoreRef.current;
     const delta = score - from;
     const started = performance.now();
@@ -73,28 +77,19 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
         <ChevronLeft className="w-5 h-5" />
       </button>
 
-      {/* Center: Title & Collection */}
+      {/* Center: Current Level Number Only */}
       <div className="flex-1 min-w-0 flex flex-col items-center justify-center text-center px-1">
-        <div className="flex items-center gap-1.5 max-w-full">
-<h1
-            onPointerDown={() => {
-              if (onToggleDebug) longPressTimer.current = window.setTimeout(onToggleDebug, 650);
-            }}
-            onPointerUp={cancelLongPress}
-            onPointerLeave={cancelLongPress}
-            onPointerCancel={cancelLongPress}
-            className="text-sm sm:text-base font-black truncate tracking-wide whitespace-nowrap overflow-hidden"
-          >
-            {shapeName}
-          </h1>
-        </div>
-        <span
-          className={`text-[10px] font-semibold truncate tracking-wider uppercase ${
-            isDark ? 'text-white/60' : 'text-slate-500'
-          }`}
+        <h1
+          onPointerDown={() => {
+            if (onToggleDebug) longPressTimer.current = window.setTimeout(onToggleDebug, 650);
+          }}
+          onPointerUp={cancelLongPress}
+          onPointerLeave={cancelLongPress}
+          onPointerCancel={cancelLongPress}
+          className="text-base sm:text-lg font-black truncate tracking-wide whitespace-nowrap overflow-hidden"
         >
-          {collectionName}
-        </span>
+          Level {levelNumber}
+        </h1>
       </div>
 
       {/* Right: Live Score & Action Toggles */}

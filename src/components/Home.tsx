@@ -171,17 +171,17 @@ export const Home: React.FC<HomeProps> = ({
         <button
           type="button"
           onClick={() => onPlayLevel(currentLvl)}
-          aria-label="Continue playing"
+          aria-label={midState ? `Resume Level ${currentLvl}` : `Play Level ${currentLvl}`}
           className="w-full rounded-3xl p-4 bg-gradient-to-r from-pink-500 via-rose-500 to-amber-400 text-slate-950 font-black shadow-xl active:scale-[0.98] transition-transform shadow-pink-500/25 border border-pink-200"
         >
           <span className="flex items-center justify-center gap-2.5 text-lg font-black text-white drop-shadow">
             <Play className="w-5 h-5 fill-current" />
-            {midState ? 'Resume' : 'Play'}
+            {midState ? `Resume Level ${currentLvl}` : `Play Level ${currentLvl}`}
           </span>
           <span className="block mt-0.5 text-[11px] font-extrabold text-white/90">
             {midState
               ? `⚡ In-progress (${midState.activeArrows.length} arrows left)`
-              : 'Start your journey'}
+              : `Level ${currentLvl}`}
           </span>
         </button>
 

@@ -44,7 +44,7 @@ export const LegalPagesModal: React.FC<LegalPagesModalProps> = ({
   if (!isOpen) return null;
 
   const developerEmail = 'devops.maheshbabu@gmail.com';
-  const appAdsSnippet = `google.com, pub-7294819284729104, DIRECT, f08c47fec0942fa0`;
+  const appAdsSnippet = `google.com, pub-4460502069603024, DIRECT, f08c47fec0942fa0`;
 
   const copyAppAds = () => {
     navigator.clipboard.writeText(appAdsSnippet);
@@ -205,7 +205,7 @@ export const LegalPagesModal: React.FC<LegalPagesModalProps> = ({
               </p>
               <h4 className="font-bold text-white">2. Rewarded Ads &amp; Free Hits</h4>
               <p>
-                Optional 5-second and 60-second Google AdMob rewarded video ads provide free in-game rewards (such as solution hints, score bonuses, and 3-heart revives). Rewarded perks are granted upon complete playback of the ad.
+                Optional Google AdMob rewarded video ads provide free in-game rewards (such as solution hints, score bonuses, and 3-heart revives). Rewarded perks are granted upon complete playback of the ad.
               </p>
               <h4 className="font-bold text-white">3. Intellectual Property</h4>
               <p>

@@ -3,13 +3,14 @@
  * Controls: Hint (with Ad badge when 0 hints left or VIP unlimited), Zoom +, Zoom -, Fit
  */
 import React from 'react';
-import { Lightbulb, ZoomIn, ZoomOut, Maximize2, Video, Crown } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Video, Crown, Loader2 } from 'lucide-react';
 
 interface BottomBarProps {
   hintsLeft: number;
   zoomLevel: number;
   isDarkTheme?: boolean;
   isAdFree?: boolean;
+  isLoadingRewardAd?: boolean;
   onHint: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
@@ -17,10 +18,10 @@ interface BottomBarProps {
 }
 
 export const BottomBar: React.FC<BottomBarProps> = React.memo(({
-  hintsLeft,
   zoomLevel,
   isDarkTheme = true,
   isAdFree = false,
+  isLoadingRewardAd = false,
   onHint,
   onZoomIn,
   onZoomOut,
@@ -28,23 +29,20 @@ export const BottomBar: React.FC<BottomBarProps> = React.memo(({
 }) => {
   return (
     <footer className="w-full max-w-lg mx-auto flex items-center justify-between gap-2 px-3 pb-safe pt-1 z-20 shrink-0 select-none">
-      {/* Hint Button: Active either with remaining hints OR via Rewarded Ad / VIP */}
+      {/* Hint Button: VIP instant hint or Google AdMob Rewarded Video Ad */}
       <button
         onClick={onHint}
+        disabled={isLoadingRewardAd}
         title={
           isAdFree
             ? 'VIP Free Instant Hint (H)'
-            : hintsLeft > 0
-            ? `Use Hint (${hintsLeft} left)`
-            : 'Watch 5s Ad for Free Hint'
+            : 'Watch Video Ad for Hint (H)'
         }
-        aria-label="Use hint"
-        className={`flex-1 py-2.5 px-2 rounded-2xl flex items-center justify-center gap-1.5 font-black text-xs md:text-sm transition-all active:scale-95 shadow-md border ${
+        aria-label={isAdFree ? 'Use VIP hint' : 'Watch video ad for hint'}
+        className={`flex-1 py-2.5 px-2 rounded-2xl flex items-center justify-center gap-1.5 font-black text-xs md:text-sm transition-all active:scale-95 shadow-md border disabled:opacity-70 disabled:cursor-wait ${
           isAdFree
             ? 'bg-gradient-to-r from-amber-400 to-yellow-400 text-slate-950 border-yellow-200'
-            : hintsLeft > 0
-            ? 'bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-slate-950 border-yellow-200'
-            : 'bg-gradient-to-r from-cyan-500 to-teal-400 text-slate-950 border-cyan-200 animate-pulse'
+            : 'bg-gradient-to-r from-cyan-400 to-teal-400 hover:from-cyan-300 hover:to-teal-300 text-slate-950 border-cyan-200'
         }`}
       >
         {isAdFree ? (
@@ -55,20 +53,17 @@ export const BottomBar: React.FC<BottomBarProps> = React.memo(({
               VIP
             </span>
           </>
-        ) : hintsLeft > 0 ? (
+        ) : isLoadingRewardAd ? (
           <>
-            <Lightbulb className="w-4 h-4 fill-current" />
-            <span>Hint</span>
-            <span className="px-1.5 py-0.2 rounded-full bg-black/25 text-xs font-black">
-              {hintsLeft}
-            </span>
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>Loading Ad...</span>
           </>
         ) : (
           <>
             <Video className="w-4 h-4" />
-            <span>+Hint</span>
+            <span>Hint</span>
             <span className="px-1.5 py-0.2 rounded bg-slate-950/20 text-[10px] font-black uppercase">
-              Ad
+              Video Ad
             </span>
           </>
         )}

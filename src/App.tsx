@@ -3,11 +3,10 @@
  * Handles screen transitions, mid-level resume persistence, Capacitor mobile back-button navigation,
  * rewarded AdMob video ads, ₹499 Lifetime Ad-Free pass, Google Play Games Hub, and legal pages.
  */
-import React, { useState, useEffect, useCallback, useReducer, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useReducer, useRef, useMemo } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import {
   ArrowData,
-  CollectionConfig,
   FloatingScoreItem,
   GameSettings,
   LevelConfig,
@@ -47,10 +46,8 @@ import { HowToPlay } from './components/HowToPlay.tsx';
 import {
   LevelCompleteModal,
   GameOverModal,
-  CollectionCompleteModal,
 } from './components/Popups.tsx';
 import { LevelWinConfetti } from './components/LevelWinConfetti.tsx';
-import { AdModal } from './components/AdModal.tsx';
 import { BannerAd } from './components/BannerAd.tsx';
 import { ShopModal } from './components/ShopModal.tsx';
 import { GameCenterModal } from './components/GameCenterModal.tsx';
@@ -58,6 +55,7 @@ import { LegalPagesModal, LegalTab } from './components/LegalPagesModal.tsx';
 import { DailyMissionsModal } from './components/DailyMissionsModal.tsx';
 import { recordMissionEvent, consumeScoreMultiplier, getTodayDateString, getDailyChallengeLevel } from './dailyMissions.ts';
 import { saveProgress } from './storage.ts';
+import { initializeAdMob, showRewardedVideoAd } from './services/admob.ts';
 
 // Score Reducer
 type ScoreAction =
@@ -144,26 +142,37 @@ export default function App() {
   // Popups & Dialogs
   const [showLevelComplete, setShowLevelComplete] = useState<boolean>(false);
   const [showGameOver, setShowGameOver] = useState<boolean>(false);
-  const [showCollectionComplete, setShowCollectionComplete] = useState<boolean>(false);
-  const [completedCollection, setCompletedCollection] = useState<CollectionConfig | null>(null);
-  const [nextCollection, setNextCollection] = useState<CollectionConfig | null>(null);
-  const [isGrandFinale, setIsGrandFinale] = useState<boolean>(false);
   const [isNewHighScore, setIsNewHighScore] = useState<boolean>(false);
 
-  // Monetization & Legal Modals
+  // Monetization, Rewarded Video Ads & Legal Modals
   const [showShop, setShowShop] = useState<boolean>(false);
   const [showGameCenter, setShowGameCenter] = useState<boolean>(false);
   const [showLegal, setShowLegal] = useState<boolean>(false);
   const [legalInitialTab, setLegalInitialTab] = useState<LegalTab>('privacy');
   const [showDailyMissions, setShowDailyMissions] = useState<boolean>(false);
-  const [adState, setAdState] = useState<{
-    isOpen: boolean;
-    reason: 'hint' | 'free_hits' | 'double_score' | 'interstitial';
-    onReward?: () => void;
-  }>({
-    isOpen: false,
-    reason: 'hint',
-  });
+  const [isLoadingRewardAd, setIsLoadingRewardAd] = useState<boolean>(false);
+  const [toastBanner, setToastBanner] = useState<{
+    text: string;
+    tone: 'info' | 'success' | 'warning';
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback(
+    (text: string, tone: 'info' | 'success' | 'warning' = 'info') => {
+      setToastBanner({ text, tone });
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => {
+        setToastBanner(null);
+        toastTimerRef.current = null;
+      }, 3200);
+    },
+    []
+  );
+
+  // Initialize Capacitor Google AdMob SDK on startup (no-op on web)
+  useEffect(() => {
+    void initializeAdMob();
+  }, []);
 
   // Level worker setup
   useEffect(() => {
@@ -248,6 +257,7 @@ export default function App() {
   useEffect(() => {
     return () => {
       if (comboHideTimerRef.current) clearTimeout(comboHideTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
 
@@ -266,11 +276,15 @@ export default function App() {
       const requestId = ++levelRequestIdRef.current;
       setIsDailyChallenge(dailyChallenge);
       setIsPreparingLevel(true);
-      // Start each puzzle in a predictable fit-to-screen view.
+      // Start each puzzle in a predictable fit-to-screen view with clean score state.
       setZoomLevel(1);
       setPanOffset({ x: 0, y: 0 });
       setActiveArrows([]);
       setLevelConfig(EMPTY_LEVEL);
+      dispatchScore({ type: 'RESET_SCORE' });
+      setComboCount(0);
+      setShowComboPill(false);
+      setFloatingScores([]);
       setCurrentLevelNumber(lvlNum);
       setScreen('game');
 
@@ -319,7 +333,6 @@ export default function App() {
         setPanOffset({ x: 0, y: 0 });
         setShowLevelComplete(false);
         setShowGameOver(false);
-        setShowCollectionComplete(false);
       } catch {
         setScreen('home');
       } finally {
@@ -519,16 +532,7 @@ export default function App() {
         }
         setProgress(nextSavedProgress);
         soundManager.playWin();
-
-        if (currentLevelNumber % 10 === 0) {
-          const index = Math.floor((currentLevelNumber - 1) / 10);
-          setCompletedCollection(COLLECTIONS[index] || null);
-          setNextCollection(COLLECTIONS[index + 1] || null);
-          setIsGrandFinale(currentLevelNumber === 500);
-          setShowCollectionComplete(true);
-        } else {
-          setShowLevelComplete(true);
-        }
+        setShowLevelComplete(true);
       };
       const timer = window.setTimeout(finishAnimation, animationDuration);
       escapeTimersRef.current.set(arrowId, timer);
@@ -581,54 +585,42 @@ export default function App() {
     );
   }, [levelConfig, isPreparingLevel]);
 
-  // Hint handler with Rewarded Ad & VIP support
-  const handleHint = useCallback(() => {
+  // Hint handler: VIP gets instant free hints; non-VIP watches a standard Google AdMob Rewarded Video Ad
+  const handleHint = useCallback(async () => {
     const boardNow = activeArrowsRef.current;
-    if (boardNow.length === 0 || isPreparingLevel) return;
+    if (boardNow.length === 0 || isPreparingLevel || isLoadingRewardAd) return;
 
     if (isAdFree) {
-      // VIP: Instant free hints forever!
       executeHintAction();
       return;
     }
 
-    if (hintsLeft > 0) {
-      // Use standard banked hint
-      setHintsLeft((rem) => {
-        const next = Math.max(0, rem - 1);
-        saveMidLevelState({
-          levelNumber: currentLevelNumber,
-          activeArrows: boardNow,
-          score,
-          mistakes,
-          hintsLeft: next,
-          hearts,
-          savedAt: Date.now(),
-        dailyChallenge: isDailyChallenge,
-        });
-        return next;
-      });
-      executeHintAction();
-    } else {
-      // Out of hints: Trigger 5-second rewarded video ad!
-      setAdState({
-        isOpen: true,
-        reason: 'hint',
-        onReward: () => {
-          executeHintAction();
-        },
-      });
-    }
-  }, [isAdFree, hintsLeft, isPreparingLevel, executeHintAction, currentLevelNumber, score, mistakes, hearts, isDailyChallenge]);
+    setIsLoadingRewardAd(true);
+    const result = await showRewardedVideoAd({
+      onAdOpened: () => soundManager.pauseAllAudio(),
+      onAdClosed: () => soundManager.resumeAudio(),
+    });
+    setIsLoadingRewardAd(false);
 
-  // "Continue with Free Hits" on Game Over:
-  // Starts game right where it ended, restores 3 hearts, and plays 60s AdMob video ad (or instant for VIP)!
-  const handleContinueWithFreeHits = useCallback(() => {
+    if (result.rewarded) {
+      executeHintAction();
+    } else if (result.unavailableOnWeb) {
+      showToast('Rewarded video ads are available in the Android app.', 'info');
+    } else if (result.errorMessage) {
+      showToast(result.errorMessage, 'warning');
+    }
+  }, [isAdFree, isPreparingLevel, isLoadingRewardAd, executeHintAction, showToast]);
+
+  // "Continue Where You Failed" on Game Over:
+  // Restores 3 hearts right where the player failed after watching a standard Google AdMob Rewarded Video Ad (or instant for VIP)
+  const handleContinueWithFreeHits = useCallback(async () => {
+    if (isLoadingRewardAd) return;
+
     const performContinue = () => {
       setHearts(3);
       setShowGameOver(false);
       soundManager.playWin();
-      // Update saved mid-level state with restored hearts
+      // Update saved mid-level state with restored hearts at exact remaining arrows
       saveMidLevelState({
         levelNumber: currentLevelNumber,
         activeArrows: activeArrowsRef.current,
@@ -643,17 +635,29 @@ export default function App() {
 
     if (isAdFree) {
       performContinue();
-    } else {
-      setAdState({
-        isOpen: true,
-        reason: 'free_hits',
-        onReward: performContinue,
-      });
+      return;
     }
-  }, [isAdFree, currentLevelNumber, score, mistakes, hintsLeft, isDailyChallenge]);
+
+    setIsLoadingRewardAd(true);
+    const result = await showRewardedVideoAd({
+      onAdOpened: () => soundManager.pauseAllAudio(),
+      onAdClosed: () => soundManager.resumeAudio(),
+    });
+    setIsLoadingRewardAd(false);
+
+    if (result.rewarded) {
+      performContinue();
+    } else if (result.unavailableOnWeb) {
+      showToast('Rewarded video ads are available in the Android app.', 'info');
+    } else if (result.errorMessage) {
+      showToast(result.errorMessage, 'warning');
+    }
+  }, [isAdFree, isLoadingRewardAd, currentLevelNumber, score, mistakes, hintsLeft, isDailyChallenge, showToast]);
 
   // 2x Score Ad Bonus on Level Complete
-  const handleDoubleScoreAd = useCallback(() => {
+  const handleDoubleScoreAd = useCallback(async () => {
+    if (isLoadingRewardAd) return;
+
     const performDouble = () => {
       dispatchScore({ type: 'ADD_SCORE', points: score });
       soundManager.playWin();
@@ -661,20 +665,29 @@ export default function App() {
 
     if (isAdFree) {
       performDouble();
-    } else {
-      setAdState({
-        isOpen: true,
-        reason: 'double_score',
-        onReward: performDouble,
-      });
+      return;
     }
-  }, [isAdFree, score]);
+
+    setIsLoadingRewardAd(true);
+    const result = await showRewardedVideoAd({
+      onAdOpened: () => soundManager.pauseAllAudio(),
+      onAdClosed: () => soundManager.resumeAudio(),
+    });
+    setIsLoadingRewardAd(false);
+
+    if (result.rewarded) {
+      performDouble();
+    } else if (result.unavailableOnWeb) {
+      showToast('Rewarded video ads are available in the Android app.', 'info');
+    } else if (result.errorMessage) {
+      showToast(result.errorMessage, 'warning');
+    }
+  }, [isAdFree, isLoadingRewardAd, score, showToast]);
 
   // Centralized Navigation
   const goHome = useCallback(() => {
     setShowLevelComplete(false);
     setShowGameOver(false);
-    setShowCollectionComplete(false);
     setIsPreparingLevel(false);
     setScreen('home');
   }, []);
@@ -695,7 +708,6 @@ export default function App() {
     }
     setShowLevelComplete(false);
     setShowGameOver(false);
-    setShowCollectionComplete(false);
     setIsPreparingLevel(false);
     setScreen('home');
   }, [currentLevelNumber, score, mistakes, hintsLeft, hearts, isDailyChallenge]);
@@ -739,36 +751,28 @@ export default function App() {
   // Ensures pressing back navigates UI cleanly rather than killing the app!
   const stateSnapshotRef = useRef({
     screen,
-    adOpen: adState.isOpen,
     showShop,
     showGameCenter,
     showLegal,
     showDailyMissions,
     showLevelComplete,
     showGameOver,
-    showCollectionComplete,
   });
 
   stateSnapshotRef.current = {
     screen,
-    adOpen: adState.isOpen,
     showShop,
     showGameCenter,
     showLegal,
     showDailyMissions,
     showLevelComplete,
     showGameOver,
-    showCollectionComplete,
   };
 
   const handleBackNavigation = useCallback(() => {
     const s = stateSnapshotRef.current;
 
     // 1. Close open full-screen modals first
-    if (s.adOpen) {
-      setAdState((prev) => ({ ...prev, isOpen: false }));
-      return true;
-    }
     if (s.showDailyMissions) {
       setShowDailyMissions(false);
       return true;
@@ -785,7 +789,7 @@ export default function App() {
       setShowLegal(false);
       return true;
     }
-    if (s.showLevelComplete || s.showGameOver || s.showCollectionComplete) {
+    if (s.showLevelComplete || s.showGameOver) {
       goLevels();
       return true;
     }
@@ -859,6 +863,11 @@ export default function App() {
 
   const isDark = settings.theme === 'dark';
 
+  const confettiColorIndices = useMemo(
+    () => levelConfig.arrows.map((a) => a.colorIndex),
+    [levelConfig.arrows]
+  );
+
   return (
     <main
       className={`relative w-full h-[100dvh] flex flex-col justify-between overflow-hidden select-none font-['Fredoka',sans-serif] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] ${
@@ -927,8 +936,6 @@ export default function App() {
           {/* Compact Top Bar */}
           <TopBar
             levelNumber={currentLevelNumber}
-            shapeName={levelConfig.shapeName}
-            collectionName={currentCollection.name}
             score={score}
             theme={settings.theme}
             isAdFree={isAdFree}
@@ -990,7 +997,10 @@ export default function App() {
             zoomLevel={zoomLevel}
             isDarkTheme={isDark}
             isAdFree={isAdFree}
-            onHint={handleHint}
+            isLoadingRewardAd={isLoadingRewardAd}
+            onHint={() => {
+              void handleHint();
+            }}
             onZoomIn={zoomIn}
             onZoomOut={zoomOut}
             onZoomFit={zoomFit}
@@ -1007,15 +1017,14 @@ export default function App() {
 
       {/* Level Complete Celebration Confetti */}
       <LevelWinConfetti
-        active={showLevelComplete || showCollectionComplete}
-        colorIndices={levelConfig.arrows.map((a) => a.colorIndex)}
+        active={showLevelComplete}
+        colorIndices={confettiColorIndices}
       />
 
       {/* Level Complete Modal */}
       {showLevelComplete && (
         <LevelCompleteModal
           levelNumber={currentLevelNumber}
-          shapeName={levelConfig.shapeName}
           stars={calculateStars(mistakes)}
           score={score}
           mistakes={mistakes}
@@ -1023,55 +1032,49 @@ export default function App() {
           hasNextLevel={isDailyChallenge || currentLevelNumber < 500}
           isAdFree={isAdFree}
           isDailyChallenge={isDailyChallenge}
+          isLoadingRewardAd={isLoadingRewardAd}
           arrowsCleared={levelConfig.arrows.length}
           solutionDepth={levelConfig.stats.depth}
           gridSize={levelConfig.gridSize}
           onNextLevel={() => isDailyChallenge ? goHome() : startLevel(currentLevelNumber + 1)}
           onReplay={() => startLevel(currentLevelNumber, true, false, isDailyChallenge)}
           onHome={goHome}
-          onDoubleScoreAd={handleDoubleScoreAd}
+          onDoubleScoreAd={() => {
+            void handleDoubleScoreAd();
+          }}
         />
       )}
 
-      {/* Game Over Modal (Supports Continuing with Free Hits right where ended!) */}
+      {/* Game Over Modal (Continue Where You Failed via Rewarded Video Ad) */}
       {showGameOver && (
         <GameOverModal
           levelNumber={currentLevelNumber}
           remainingArrowsCount={activeArrows.length}
           isAdFree={isAdFree}
-          onContinueWithFreeHits={handleContinueWithFreeHits}
+          isLoadingRewardAd={isLoadingRewardAd}
+          onContinueWithFreeHits={() => {
+            void handleContinueWithFreeHits();
+          }}
           onRestartFromScratch={() => startLevel(currentLevelNumber, true)}
           onHome={goLevels}
         />
       )}
 
-      {/* Collection Complete Modal */}
-      {showCollectionComplete && completedCollection && (
-        <CollectionCompleteModal
-          completedCollection={completedCollection}
-          nextCollection={nextCollection}
-          isGameFinale={isGrandFinale}
-          onContinue={() => {
-            if (isGrandFinale) {
-              setScreen('home');
-            } else {
-              startLevel(currentLevelNumber + 1);
-            }
-          }}
-          onHome={goHome}
-        />
-      )}
-
-      {/* 5-Second Rewarded Video Ad Modal */}
-      {adState.isOpen && (
-        <AdModal
-          reason={adState.reason}
-          onReward={() => {
-            if (adState.onReward) adState.onReward();
-          }}
-          onClose={() => setAdState((prev) => ({ ...prev, isOpen: false }))}
-          onOpenShop={() => setShowShop(true)}
-        />
+      {/* Non-blocking Status / Ad Feedback Toast */}
+      {toastBanner && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] pointer-events-none px-4 w-full max-w-sm flex justify-center">
+          <div
+            className={`px-4 py-2 rounded-2xl text-xs font-black shadow-xl border text-center ${
+              toastBanner.tone === 'success'
+                ? 'bg-emerald-500/95 text-slate-950 border-emerald-200'
+                : toastBanner.tone === 'warning'
+                ? 'bg-amber-400/95 text-slate-950 border-yellow-200'
+                : 'bg-slate-900/95 text-cyan-200 border-cyan-400/40'
+            }`}
+          >
+            {toastBanner.text}
+          </div>
+        </div>
       )}
 
       {/* Shop & ₹499 Lifetime Ad-Free Modal */}
